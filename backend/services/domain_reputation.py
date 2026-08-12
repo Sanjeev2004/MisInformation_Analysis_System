@@ -6,7 +6,10 @@ import socket
 import ssl
 import httpx
 import numpy as np
-from xgboost import XGBClassifier
+try:
+    from xgboost import XGBClassifier
+except ImportError:  # Optional for lightweight/offline deployments.
+    XGBClassifier = None
 
 from backend.services.ingestion import extract_domain
 
@@ -23,7 +26,7 @@ _TRAIN_X = np.array([
     [3.0, 1, 1, 1, .55, .08, 1], [1.0, 1, 0, 0, .95, .30, 3],
 ], dtype=float)
 _TRAIN_Y = np.array([1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0])
-_MODEL = XGBClassifier(random_state=7).fit(_TRAIN_X, _TRAIN_Y)
+_MODEL = XGBClassifier(random_state=7).fit(_TRAIN_X, _TRAIN_Y) if XGBClassifier else None
 
 
 def _tls_valid(domain: str) -> bool:
@@ -78,7 +81,10 @@ async def analyze_domain_reputation(url_or_domain: str | None) -> dict:
     tls_valid, (rdap_available, age_days) = await asyncio.gather(
         asyncio.to_thread(_tls_valid, domain), _rdap_features(domain)
     )
-    probability = float(_MODEL.predict_proba(_vector(domain, age_days, tls_valid, rdap_available))[0, 1])
+    if _MODEL is None:
+        probability = 0.5
+    else:
+        probability = float(_MODEL.predict_proba(_vector(domain, age_days, tls_valid, rdap_available))[0, 1])
     # Missing registration data increases uncertainty, so gently pull toward neutral.
     if not rdap_available:
         probability = 0.65 * probability + 0.35 * 0.5

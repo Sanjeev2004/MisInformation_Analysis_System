@@ -5,60 +5,86 @@ import csv
 import io
 import json
 import logging
-from fastapi import FastAPI, HTTPException, BackgroundTasks, Request
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Request, Query
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, HttpUrl, Field
 from typing import Optional, List
 
 from backend.database import get_db_connection, init_db
 from backend.seed import seed_data
+from backend.config import (
+    API_CORS_ORIGINS,
+    MAX_EXPORT_ROWS,
+    MAX_FEED_LIMIT,
+    MAX_IMAGE_BYTES,
+    MAX_TEXT_LENGTH,
+    SEED_DEMO_DATA,
+)
 from backend.services.ingestion import clean_text, scrape_url, extract_domain
 from backend.services.claim_extractor import extract_claim_and_entities
-from backend.services.retriever import retrieve_fact_checks
 from backend.services.veracity import (
     analyze_linguistic_bias,
-    calculate_evidence_stance,
-    calculate_veracity_score,
     get_domain_credibility,
 )
 from backend.services.asm import calculate_viral_propagation_risk
-from backend.services.explainer import generate_explanation_and_highlights
-from backend.services.clustering import run_clustering
-from backend.services.domain_reputation import analyze_domain_reputation
+from backend.services.clustering import run_clustering, assign_cluster
 from backend.services.multimodal import analyze_image_context
-from frontend.utils import frontend_root
 
 logger = logging.getLogger("emews")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
-FRONTEND_DIR = frontend_root()
 
 app = FastAPI(title="Explainable Misinformation Early-Warning System (EMEWS) API")
+
+
+@app.get("/health/live")
+def liveness():
+    return {"status": "ok"}
+
+
+@app.get("/health/ready")
+def readiness():
+    conn = None
+    try:
+        conn = get_db_connection()
+        conn.execute("SELECT 1").fetchone()
+        return {"status": "ready"}
+    except Exception:
+        raise HTTPException(status_code=503, detail="Service is not ready")
+    finally:
+        if conn:
+            conn.close()
 
 # CORS — allow cross-origin requests
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=list(API_CORS_ORIGINS),
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-Request-ID"],
 )
 
 # Initialize database and seed on startup
 @app.on_event("startup")
 def startup_event():
-    init_db()
-    seed_data()
-    run_clustering()
+    try:
+        init_db()
+        if SEED_DEMO_DATA:
+            seed_data()
+    except Exception as e:
+        logger.warning(f"Database initialization or seeding failed: {e}")
+    try:
+        run_clustering()
+    except Exception as e:
+        logger.warning(f"Initial clustering failed: {e}")
 
 class AnalysisRequest(BaseModel):
-    text: str = Field(..., max_length=10000, description="Text content to analyze (max 10k chars)")
+    text: str = Field(default="", max_length=MAX_TEXT_LENGTH, description="Text content to analyze")
     url: Optional[HttpUrl] = Field(None, description="Optional source URL for scraping")
     image_base64: Optional[str] = Field(None, max_length=7_500_000, description="Optional base64 image")
-    image_mime_type: Optional[str] = Field(None, description="JPEG, PNG, or WebP MIME type")
+    image_mime_type: Optional[str] = Field(None, max_length=64, description="JPEG, PNG, or WebP MIME type")
 
 class AnalysisResponse(BaseModel):
-    id: int
+    id: Optional[int]
     text: str
     claim_text: Optional[str]
     url: Optional[str]
@@ -66,8 +92,9 @@ class AnalysisResponse(BaseModel):
     verdict: str
     confidence: float
     overall_risk: float
+    viral_propagation_risk: Optional[float] = None
     explanation: Optional[str]
-    timestamp: str
+    timestamp: Optional[str]
     cluster_id: Optional[int]
     evidence: List[dict]
     highlights: List[dict]
@@ -81,6 +108,7 @@ class FeedbackRequest(BaseModel):
 
 @app.post("/analyze", response_model=AnalysisResponse)
 async def analyze_content(request: AnalysisRequest, background_tasks: BackgroundTasks):
+    conn = None
     text_content = request.text.strip()
     source_url = str(request.url) if request.url else None
     image_bytes = None
@@ -89,6 +117,8 @@ async def analyze_content(request: AnalysisRequest, background_tasks: Background
             image_bytes = base64.b64decode(request.image_base64, validate=True)
         except (binascii.Error, ValueError):
             raise HTTPException(status_code=400, detail="Image data is not valid base64")
+        if len(image_bytes) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="Image exceeds the maximum allowed size")
     
     if not text_content and not source_url and not image_bytes:
         raise HTTPException(status_code=400, detail="Must provide text, a URL, or an image")
@@ -174,8 +204,8 @@ async def analyze_content(request: AnalysisRequest, background_tasks: Background
         background_tasks.add_task(run_clustering)
         
         # Fetch the complete inserted post
-        conn = get_db_connection()
         try:
+            conn = get_db_connection()
             cursor = conn.cursor()
             cursor.execute("SELECT * FROM posts WHERE id = ?", (post_id,))
             post_row = cursor.fetchone()
@@ -203,8 +233,14 @@ async def analyze_content(request: AnalysisRequest, background_tasks: Background
                 "domain_analysis": {"score": domain_score} if 'domain_score' in locals() else None,
             }
             return response
+        except Exception as e:
+            if conn:
+                conn.rollback()
+            logger.error("Database error during post fetch: %s", e, exc_info=True)
+            raise HTTPException(status_code=500, detail="Database operation failed")
         finally:
-            conn.close()
+            if conn:
+                conn.close()
     else:
         # Build a fallback response if post_id is not available
         viral_risk = calculate_viral_propagation_risk(veracity)
@@ -229,7 +265,11 @@ async def analyze_content(request: AnalysisRequest, background_tasks: Background
         return response
 
 @app.get("/feed")
-def get_feed(verdict: Optional[str] = None):
+def get_feed(
+    verdict: Optional[str] = None,
+    limit: int = Query(50, ge=1, le=MAX_FEED_LIMIT),
+    offset: int = Query(0, ge=0),
+):
     conn = get_db_connection()
     cursor = conn.cursor()
     
@@ -247,7 +287,8 @@ def get_feed(verdict: Optional[str] = None):
         query += " WHERE p.verdict = ?"
         params.append(verdict)
         
-    query += " GROUP BY p.id ORDER BY p.timestamp DESC"
+    query += " GROUP BY p.id ORDER BY p.timestamp DESC LIMIT ? OFFSET ?"
+    params.extend([limit, offset])
     
     cursor.execute(query, params)
     rows = cursor.fetchall()
@@ -399,7 +440,7 @@ def export_results(export_format: str, verdict: Optional[str] = None):
     if export_format not in {"csv", "json"}:
         raise HTTPException(status_code=400, detail="Export format must be csv or json")
 
-    rows = get_feed(verdict)
+    rows = get_feed(verdict, limit=MAX_EXPORT_ROWS, offset=0)
     filename = f"emews-results.{export_format}"
     if export_format == "json":
         content = json.dumps(rows, ensure_ascii=False, indent=2)
@@ -459,11 +500,3 @@ def get_stats():
         },
         "top_flagged_domains": top_flagged_domains
     }
-
-
-@app.get("/", include_in_schema=False)
-def serve_frontend():
-    return FileResponse(FRONTEND_DIR / "index.html")
-
-
-app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")

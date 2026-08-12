@@ -1,12 +1,16 @@
 import json
 import re
 
-from google.genai import types
+try:
+    from google.genai import types
+except ImportError:  # Optional in offline/test deployments.
+    types = None
 
 from backend.services.claim_extractor import get_gemini_client
+from backend.config import MAX_IMAGE_BYTES as CONFIG_MAX_IMAGE_BYTES
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_IMAGE_BYTES = CONFIG_MAX_IMAGE_BYTES
 
 
 def analyze_image_context(image_bytes: bytes, mime_type: str, claim_text: str = "") -> dict:
@@ -17,7 +21,7 @@ def analyze_image_context(image_bytes: bytes, mime_type: str, claim_text: str = 
         raise ValueError("Image must be between 1 byte and 5 MB")
 
     client = get_gemini_client()
-    if not client:
+    if not client or types is None:
         return {
             "status": "unavailable",
             "image_description": "Image received; configure GEMINI_API_KEY for visual analysis.",

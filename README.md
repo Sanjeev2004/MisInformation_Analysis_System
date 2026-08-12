@@ -65,10 +65,8 @@ graph LR
     API -->|If URL| Scraper
     API -->|If Image| Vision
     API -->|If Text| TextClean
-    API -->|Async Check| DomainRep
     
     Scraper --> TextClean
-    DomainRep -->|Credibility Score| Agent
     
     Vision --> GeminiVision
     GeminiVision -->|Image Context| Agent
@@ -80,11 +78,12 @@ graph LR
     Agent <--> LLM
     Agent <--> FactCheck
     Agent <--> WebSearch
+    Agent <--> DomainRep
 
     %% Finalization
-    Agent -->|Verdict JSON| API
-    API -->|Save Post| DB
-    API -->|JSON Response| UI
+    Agent --> DB
+    Agent --> API
+    API --> UI
     UI --> User
 ```
 
@@ -143,6 +142,8 @@ $env:GOOGLE_FACT_CHECK_API_KEY="your_google_key"
 
 Without API keys, the application falls back to local extraction, fact-check examples, and TF-IDF clustering.
 
+For production, copy `backend/.env.example` into your secret-management system. Do not commit `.env`, API keys, SQLite files, or runtime logs. Demo data seeding is disabled by default and can be enabled only with `SEED_DEMO_DATA=true`.
+
 ## Run
 
 ```powershell
@@ -150,5 +151,7 @@ Without API keys, the application falls back to local extraction, fact-check exa
 ```
 
 Open [http://127.0.0.1:8080](http://127.0.0.1:8080). FastAPI serves both the browser interface and API; no separate frontend process or Node.js installation is required.
+
+Health endpoints are available at `/health/live` and `/health/ready`. Run the Flask presentation layer separately when using the decoupled architecture, and set `BACKEND_URL` and `API_CORS_ORIGINS` explicitly in deployment.
 
 Interactive API documentation remains available at [http://127.0.0.1:8080/docs](http://127.0.0.1:8080/docs).

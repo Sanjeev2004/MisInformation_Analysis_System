@@ -1,10 +1,13 @@
 import json
 import re
-from google import genai
+try:
+    from google import genai
+except ImportError:  # Optional in offline/test deployments.
+    genai = None
 from backend.config import GEMINI_API_KEY
 
 def get_gemini_client():
-    if not GEMINI_API_KEY:
+    if not GEMINI_API_KEY or genai is None:
         return None
     try:
         return genai.Client(api_key=GEMINI_API_KEY)
