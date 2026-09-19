@@ -239,6 +239,7 @@ async def run_agentic_analysis(
     # Database Insertion
     try:
         conn = get_db_connection()
+        conn.execute("BEGIN IMMEDIATE")
         cursor = conn.cursor()
         cursor.execute(
             """

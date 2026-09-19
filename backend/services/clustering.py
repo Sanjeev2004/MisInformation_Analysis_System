@@ -65,6 +65,7 @@ def run_clustering():
     Updates the posts and clusters tables, calculating average risk scores.
     """
     conn = get_db_connection()
+    conn.execute("BEGIN IMMEDIATE")
     cursor = conn.cursor()
     
     # 1. Fetch all posts
@@ -159,3 +160,60 @@ def run_clustering():
     conn.commit()
     conn.close()
     logger.info("Clustering completed using %s similarity.", similarity_source)
+
+
+def assign_cluster(post_id: int, claim_text: str):
+    """Assigns a post to an existing cluster based on similarity, or creates a new one."""
+    logger.info("Assigning cluster for post %d: %s", post_id, claim_text)
+    conn = get_db_connection()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cursor = conn.cursor()
+        cursor.execute("SELECT overall_risk FROM posts WHERE id = ?", (post_id,))
+        post_row = cursor.fetchone()
+        if not post_row:
+            return
+        overall_risk = post_row["overall_risk"]
+
+        cursor.execute("SELECT id, claim_title FROM clusters")
+        clusters = cursor.fetchall()
+
+        if not clusters:
+            cursor.execute(
+                "INSERT INTO clusters (claim_title, average_risk) VALUES (?, ?)",
+                (claim_text, overall_risk)
+            )
+            cluster_id = cursor.lastrowid
+            cursor.execute("UPDATE posts SET cluster_id = ? WHERE id = ?", (cluster_id, post_id))
+            conn.commit()
+            return
+
+        titles = [c["claim_title"] for c in clusters]
+        texts = titles + [claim_text]
+        sim_matrix, similarity_source = build_similarity_matrix(texts)
+        
+        similarities = sim_matrix[-1][:-1]
+        best_idx = int(np.argmax(similarities))
+        best_similarity = similarities[best_idx]
+        
+        threshold = 0.72 if similarity_source == "gemini" else 0.4
+        if best_similarity >= threshold:
+            cluster_id = clusters[best_idx]["id"]
+            cursor.execute("UPDATE posts SET cluster_id = ? WHERE id = ?", (cluster_id, post_id))
+            cursor.execute("SELECT AVG(overall_risk) FROM posts WHERE cluster_id = ?", (cluster_id,))
+            new_avg = cursor.fetchone()[0] or overall_risk
+            cursor.execute("UPDATE clusters SET average_risk = ? WHERE id = ?", (new_avg, cluster_id))
+        else:
+            cursor.execute(
+                "INSERT INTO clusters (claim_title, average_risk) VALUES (?, ?)",
+                (claim_text, overall_risk)
+            )
+            cluster_id = cursor.lastrowid
+            cursor.execute("UPDATE posts SET cluster_id = ? WHERE id = ?", (cluster_id, post_id))
+            
+        conn.commit()
+    except Exception as e:
+        logger.error("Error in assign_cluster background task: %s", e, exc_info=True)
+    finally:
+        conn.close()
+

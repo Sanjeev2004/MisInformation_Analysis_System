@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="page active" id="page-feed">
+  <div class="page-heading row-heading">
+    <div>
+      <p class="kicker">Continuous monitoring</p>
+      <h1>Live claim feed</h1>
+      <p>Review every analyzed narrative and help improve future classifications.</p>
+    </div>
+    <div class="export-actions">
+      <a class="secondary-button" href="/export/csv{% if current_verdict %}?verdict={{ current_verdict }}{% endif %}">CSV</a>
+      <a class="secondary-button" href="/export/json{% if current_verdict %}?verdict={{ current_verdict }}{% endif %}">JSON</a>
+    </div>
+  </div>
+
+  <form method="GET" action="/feed" class="filter-bar panel">
+    <label for="verdict-filter">Verdict</label>
+    <select name="verdict" id="verdict-filter" onchange="this.form.submit()">
+      <option value="">All classifications</option>
+      <option value="Likely True" {% if current_verdict == 'Likely True' %}selected{% endif %}>Likely True</option>
+      <option value="Suspicious" {% if current_verdict == 'Suspicious' %}selected{% endif %}>Suspicious</option>
+      <option value="Likely False" {% if current_verdict == 'Likely False' %}selected{% endif %}>Likely False</option>
+      <option value="Uncertain" {% if current_verdict == 'Uncertain' %}selected{% endif %}>Uncertain</option>
+    </select>
+    <noscript><input type="submit" value="Filter" class="secondary-button" style="margin-left: 10px;" /></noscript>
+    <span id="feed-count">{{ feed|length }} result{{ 's' if feed|length != 1 else '' }}</span>
+  </form>
+
+  <div class="feed-list" id="feed-list">
+    {% if feed %}
+      {% for item in feed %}
+        <article class="panel feed-card feed-item" data-id="{{ item.id }}">
+          <div class="feed-meta">
+            <span class="badge {% if item.overall_risk >= 70 %}high{% elif item.overall_risk >= 40 %}medium{% else %}low{% endif %}">
+              <span class="post-verdict">{{ item.verdict }}</span>
+            </span>
+            <span>{{ item.timestamp }}</span>
+            <span>{{ item.domain or "Direct text" }}</span>
+          </div>
+          <h2 class="feed-title post-text">{{ item.text }}</h2>
+          <p class="feed-explanation">{{ item.explanation or "" }}</p>
+          
+          <div class="feedback">
+            <span>Was this useful?</span>
+            <button class="vote" data-post="{{ item.id }}" data-vote="1">👍 <b>{{ item.thumbs_up or 0 }}</b></button>
+            <button class="vote" data-post="{{ item.id }}" data-vote="-1">👎 <b>{{ item.thumbs_down or 0 }}</b></button>
+          </div>
+        </article>
+      {% endfor %}
+    {% else %}
+      <div class="panel empty">No results match this filter.</div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/feedback.js') }}"></script>
+{% endblock %}

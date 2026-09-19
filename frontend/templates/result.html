@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="page active" id="page-analyze">
+  <div class="page-heading">
+    <div>
+      <p class="kicker">Claim intelligence</p>
+      <h1>Analysis Result</h1>
+      <p>Detailed verification verdict, risks, and corroborating evidence signals.</p>
+    </div>
+  </div>
+
+  {% if error %}
+    <div class="panel error" id="error-message">
+      {{ error }}
+    </div>
+  {% else %}
+    <article class="panel result">
+      <div class="result-top">
+        <div class="result-cell">
+          <small>Verdict</small>
+          <strong id="verdict" class="{% if res.verdict == 'Likely False' %}verdict-false{% elif res.verdict == 'Suspicious' %}verdict-suspicious{% else %}verdict-true{% endif %}">
+            {{ res.verdict }}
+          </strong>
+        </div>
+        <div class="result-cell">
+          <small>Risk score</small>
+          <strong id="overall-risk" class="risk-value {% if res.overall_risk >= 70 %}high{% elif res.overall_risk >= 40 %}medium{% else %}low{% endif %}">{{ res.overall_risk }}</strong>%
+        </div>
+        <div class="result-cell">
+          <small>Viral Risk (ASM)</small>
+          <strong id="viral-propagation-risk" class="risk-value {% if (res.viral_propagation_risk or 0) >= 70 %}high{% elif (res.viral_propagation_risk or 0) >= 40 %}medium{% else %}low{% endif %}">{{ res.viral_propagation_risk or 0 }}</strong>%
+        </div>
+        <div class="result-cell">
+          <small>Confidence</small>
+          <strong id="confidence">{{ res.confidence }}</strong>%
+        </div>
+      </div>
+
+      <div class="result-body">
+        <p style="display: none;"><strong>Post ID:</strong> <span id="post-id">{{ res.id }}</span></p>
+        <p style="display: none;"><strong>Claim Text:</strong> <span id="claim-text">{{ res.claim_text }}</span></p>
+        <p style="display: none;"><strong>URL:</strong> <span id="url">{{ res.url or '' }}</span></p>
+        <p style="display: none;"><strong>Domain:</strong> <span id="domain">{{ res.domain or '' }}</span></p>
+
+        <h3>Why the system reached this verdict</h3>
+        <p id="explanation">{{ res.explanation or 'No explanation available.' }}</p>
+
+        {# Domain reputation signals #}
+        {% if res.domain_analysis %}
+          {% set domain_feats = res.domain_analysis.features or {} %}
+          <div class="domain-signals">
+            <span class="signal-chip">ML credibility {{ (res.domain_analysis.score * 100)|round|int }}%</span>
+            {% if domain_feats %}
+              <span class="signal-chip">TLS {% if domain_feats.tls_valid %}valid{% else %}not verified{% endif %}</span>
+              <span class="signal-chip">RDAP {% if domain_feats.whois_rdap_available %}found{% else %}unavailable{% endif %}</span>
+              <span class="signal-chip">Age {% if domain_feats.age_days is none %}unknown{% else %}{{ domain_feats.age_days|int }} days{% endif %}</span>
+            {% endif %}
+          </div>
+        {% endif %}
+
+        {# Image context analysis #}
+        {% if res.image_analysis %}
+          {% set img = res.image_analysis %}
+          <section class="vision-card">
+            <header>
+              <h3>Visual context analysis</h3>
+              <span class="badge {% if img.mismatch_score >= 0.7 %}high{% elif img.mismatch_score >= 0.4 %}medium{% else %}low{% endif %}">
+                {{ (img.relationship or '').replace('_', ' ') }}
+              </span>
+            </header>
+            <p>{{ img.explanation }}</p>
+            <small>{{ img.image_description }}</small>
+          </section>
+        {% endif %}
+
+        {# Highlights #}
+        {% if res.highlights %}
+          <div class="cue-list">
+            {% for hl in res.highlights %}
+              <span class="cue">{{ hl.phrase }} · {{ hl.category }}</span>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        <h3>Corroborating evidence</h3>
+        {% if res.evidence %}
+          <div class="evidence-grid">
+            {% for ev in res.evidence %}
+              <article class="evidence">
+                <a href="{{ ev.url }}" target="_blank" rel="noopener noreferrer">{{ ev.title }}</a>
+                <p>{{ ev.snippet }}</p>
+                <span class="stance">
+                  {{ ev.type or 'fact-check' }} · {{ (ev.similarity_score * 100)|round|int }}% match
+                </span>
+              </article>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p>No explicit fact-check matches were found.</p>
+        {% endif %}
+
+        <div class="feedback">
+          <span>Was this useful?</span>
+          <button class="vote" data-post="{{ res.id }}" data-vote="1">👍 <b>{{ res.thumbs_up or 0 }}</b></button>
+          <button class="vote" data-post="{{ res.id }}" data-vote="-1">👎 <b>{{ res.thumbs_down or 0 }}</b></button>
+        </div>
+      </div>
+    </article>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/feedback.js') }}"></script>
+{% endblock %}

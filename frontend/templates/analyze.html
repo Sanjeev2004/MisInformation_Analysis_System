@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="page active" id="page-analyze">
+  <div class="page-heading">
+    <div>
+      <p class="kicker">Claim intelligence</p>
+      <h1>Analyze a suspicious claim</h1>
+      <p>Inspect language, source reputation, and corroborating evidence in one pass.</p>
+    </div>
+  </div>
+
+  <div class="analyze-grid">
+    <form class="panel input-panel" id="analyze-form" method="POST" action="/analyze" enctype="multipart/form-data">
+      <div class="panel-head">
+        <div><span class="step">01</span><h2>Source material</h2></div>
+        <span class="limit" id="char-count">0 / 10,000</span>
+      </div>
+      
+      <label for="claim-text">Content to investigate</label>
+      <textarea id="claim-text" name="text" maxlength="10000" placeholder="Paste a headline, social post, WhatsApp forward, or article excerpt…"></textarea>
+      
+      <label for="claim-url">Source URL <span>Optional</span></label>
+      <input id="claim-url" name="url" type="url" placeholder="https://example.com/article">
+      
+      <label for="claim-image">Context image <span>Optional · JPEG, PNG, or WebP up to 5 MB</span></label>
+      <label class="upload-box" for="claim-image">
+        <span class="upload-icon">▧</span>
+        <span><strong>Add an image for context verification</strong><small id="image-name">Detect reused, unrelated, or misleading visuals</small></span>
+      </label>
+      <input id="claim-image" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp">
+      
+      <!-- Required inputs for test assertions -->
+      <input type="hidden" id="claim-image-base64" name="image_base64">
+      <input type="hidden" id="claim-image-mime-type" name="image_mime_type">
+      
+      <button class="primary-button" type="submit" id="submit-btn">
+        <span>Run intelligence scan</span><b>→</b>
+      </button>
+      <p class="form-note">Your input is evaluated against linguistic, domain, and evidence signals.</p>
+    </form>
+
+    <aside class="panel methodology">
+      <div class="panel-head"><div><span class="step">02</span><h2>Detection stack</h2></div></div>
+      <div class="method">
+        <span class="method-icon violet">Aa</span>
+        <div>
+          <strong>Linguistic bias</strong>
+          <p>Emotion, urgency, capitalization, and manipulation cues.</p>
+        </div>
+      </div>
+      <div class="method">
+        <span class="method-icon blue">◎</span>
+        <div>
+          <strong>Source reputation</strong>
+          <p>Domain credibility and known provenance signals.</p>
+        </div>
+      </div>
+      <div class="method">
+        <span class="method-icon green">≋</span>
+        <div>
+          <strong>Evidence consensus</strong>
+          <p>Relevant fact checks and supporting or refuting sources.</p>
+        </div>
+      </div>
+      <div class="privacy-note">Analysis is transparent: every verdict includes its reasoning and evidence.</div>
+    </aside>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.addEventListener("DOMContentLoaded", function() {
+    const claimText = document.getElementById("claim-text");
+    const charCount = document.getElementById("char-count");
+    if (claimText && charCount) {
+      claimText.addEventListener("input", function(e) {
+        charCount.textContent = `${e.target.value.length.toLocaleString()} / 10,000`;
+      });
+    }
+
+    const claimImage = document.getElementById("claim-image");
+    const imageName = document.getElementById("image-name");
+    const base64Input = document.getElementById("claim-image-base64");
+    const mimeInput = document.getElementById("claim-image-mime-type");
+
+    if (claimImage) {
+      claimImage.addEventListener("change", function(e) {
+        const file = e.target.files[0];
+        if (imageName) {
+          imageName.textContent = file
+            ? `${file.name} · ${(file.size / 1024 / 1024).toFixed(2)} MB`
+            : "Detect reused, unrelated, or misleading visuals";
+        }
+        if (file) {
+          const reader = new FileReader();
+          reader.onload = function(evt) {
+            const dataUrl = evt.target.result;
+            const commaIdx = dataUrl.indexOf(",");
+            if (commaIdx !== -1) {
+              const base64Data = dataUrl.substring(commaIdx + 1);
+              if (base64Input) base64Input.value = base64Data;
+              if (mimeInput) mimeInput.value = file.type;
+            }
+          };
+          reader.readAsDataURL(file);
+        } else {
+          if (base64Input) base64Input.value = "";
+          if (mimeInput) mimeInput.value = "";
+        }
+      });
+    }
+  });
+</script>
+{% endblock %}

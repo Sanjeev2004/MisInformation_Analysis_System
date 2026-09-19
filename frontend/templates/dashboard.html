@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+
+{% block content %}
+<section class="page active" id="page-dashboard">
+  <div class="page-heading">
+    <div>
+      <p class="kicker">Narrative velocity</p>
+      <h1>Early-warning radar</h1>
+      <p>Semantic claim clusters ranked by recent spread and risk.</p>
+    </div>
+  </div>
+
+  <!-- Stats Section (for test suite compatibility and dashboard metrics) -->
+  <div id="stats" class="metric-grid">
+    <div class="panel metric">
+      <small>Total Posts</small>
+      <strong id="stat-total-posts">{{ stats.total_posts }}</strong>
+    </div>
+    <div class="panel metric">
+      <small>Average Risk</small>
+      <strong id="stat-avg-risk">{{ stats.average_risk }}</strong>
+    </div>
+    <div class="panel metric">
+      <small>High-risk Clusters</small>
+      <strong>
+        {% set high_risk_count = namespace(value=0) %}
+        {% for cluster in trending %}
+          {% if cluster.average_risk >= 70 %}
+            {% set high_risk_count.value = high_risk_count.value + 1 %}
+          {% endif %}
+        {% endfor %}
+        {{ high_risk_count.value }}
+      </strong>
+    </div>
+  </div>
+
+  <div class="section-title">
+    <div>
+      <p class="kicker">Active narratives</p>
+      <h2>Velocity watchlist</h2>
+    </div>
+    <span>1h · 6h · 24h windows</span>
+  </div>
+
+  <!-- Trending Clusters Section -->
+  <div class="trend-list" id="trending-list">
+    {% if trending %}
+      {% for cluster in trending %}
+        {% set emerging = (cluster.post_count_1h >= 2 or cluster.post_count_6h >= 3) and cluster.average_risk >= 60 %}
+        <article class="panel trend-card cluster-item {% if emerging %}emerging{% endif %}" id="cluster-{{ cluster.id }}">
+          <div class="trend-head">
+            <div>
+              <div class="trend-meta">
+                {% if emerging %}
+                  <span class="badge high">Emerging threat</span>
+                {% else %}
+                  <span class="badge {% if cluster.average_risk >= 70 %}high{% elif cluster.average_risk >= 40 %}medium{% else %}low{% endif %}">Monitoring</span>
+                {% endif %}
+                <span><span class="cluster-posts">{{ cluster.post_count }}</span> total signals</span>
+              </div>
+              <h3>Cluster #{{ cluster.id }}: {{ cluster.claim_title }}</h3>
+            </div>
+            <strong class="risk-index risk-value {% if cluster.average_risk >= 70 %}high{% elif cluster.average_risk >= 40 %}medium{% else %}low{% endif %}">
+              <span class="cluster-risk">{{ cluster.average_risk|round|int }}</span>%
+            </strong>
+          </div>
+          <div class="velocity">
+            <div>
+              <strong>{{ cluster.post_count_1h }}</strong>
+              <small>Last hour</small>
+            </div>
+            <div>
+              <strong>{{ cluster.post_count_6h }}</strong>
+              <small>Last 6 hours</small>
+            </div>
+            <div>
+              <strong>{{ cluster.post_count_24h }}</strong>
+              <small>Last 24 hours</small>
+            </div>
+          </div>
+          <div class="domains">
+            Sources: 
+            <span class="cluster-domains">
+              {% if cluster.domains %}
+                {{ cluster.domains|join(' · ') }}
+              {% else %}
+                Direct text submissions
+              {% endif %}
+            </span>
+          </div>
+        </article>
+      {% endfor %}
+    {% else %}
+      <div class="panel empty">No narrative clusters detected yet.</div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
