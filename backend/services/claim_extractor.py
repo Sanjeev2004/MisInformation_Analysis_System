@@ -4,7 +4,7 @@ try:
     from google import genai
 except ImportError:  # Optional in offline/test deployments.
     genai = None
-from backend.config import GEMINI_API_KEY
+from backend.config import GEMINI_API_KEY, GEMINI_MODEL
 
 def get_gemini_client():
     if not GEMINI_API_KEY or genai is None:
@@ -54,7 +54,7 @@ def extract_claim_and_entities(text: str) -> dict:
     
     try:
         response = client.models.generate_content(
-            model='gemini-2.5-flash',
+            model=GEMINI_MODEL,
             contents=prompt
         )
         

@@ -7,6 +7,7 @@ except ImportError:  # Optional in offline/test deployments.
     types = None
 
 from backend.services.claim_extractor import get_gemini_client
+from backend.config import GEMINI_MODEL
 from backend.config import MAX_IMAGE_BYTES as CONFIG_MAX_IMAGE_BYTES
 
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
@@ -41,7 +42,7 @@ def analyze_image_context(image_bytes: bytes, mime_type: str, claim_text: str = 
     )
     try:
         response = client.models.generate_content(
-            model="gemini-2.5-flash",
+            model=GEMINI_MODEL,
             contents=[prompt, types.Part.from_bytes(data=image_bytes, mime_type=mime_type)],
         )
         raw = response.text.strip()

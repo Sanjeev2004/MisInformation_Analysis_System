@@ -22,20 +22,20 @@
       </nav>
 
       <div class="system-card">
-        <div class="status-row"><span class="status-dot"></span> System operational</div>
+        <div class="status-row"><span class="status-dot {% if not backend_online %}offline{% endif %}"></span> {{ "API connected" if backend_online else "API unreachable" }}</div>
         <div class="system-stats">
           <div><strong id="side-total">{{ stats.total_posts if stats else '—' }}</strong><small>Analyzed</small></div>
           <div><strong id="side-risk">{{ stats.average_risk if stats else '—' }}%</strong><small>Avg. risk</small></div>
         </div>
       </div>
-      <p class="sidebar-foot">Explainable AI · Semantic clustering · Live velocity</p>
+      <p class="sidebar-foot">Explainable scores · Claim clusters · Velocity counts</p>
     </aside>
 
     <main class="main">
       <header class="topbar">
         <button class="menu-button" id="menu-button" aria-label="Toggle navigation">☰</button>
-        <div><span class="eyebrow">Misinformation operations center</span></div>
-        <div class="live-pill"><span></span> Live</div>
+        <div><span class="eyebrow">Misinformation analysis</span></div>
+        <div class="live-pill"><span></span> Local</div>
       </header>
 
       {% block content %}{% endblock %}

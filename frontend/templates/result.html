@@ -19,7 +19,7 @@
       <div class="result-top">
         <div class="result-cell">
           <small>Verdict</small>
-          <strong id="verdict" class="{% if res.verdict == 'Likely False' %}verdict-false{% elif res.verdict == 'Suspicious' %}verdict-suspicious{% else %}verdict-true{% endif %}">
+          <strong id="verdict" class="{% if res.verdict == 'Likely False' %}verdict-false{% elif res.verdict == 'Suspicious' %}verdict-suspicious{% elif res.verdict == 'Uncertain' %}verdict-uncertain{% else %}verdict-true{% endif %}">
             {{ res.verdict }}
           </strong>
         </div>
@@ -44,14 +44,42 @@
         <p style="display: none;"><strong>Domain:</strong> <span id="domain">{{ res.domain or '' }}</span></p>
 
         <h3>Why the system reached this verdict</h3>
+        {% if res.analysis_mode == 'local_heuristic' %}
+          <p class="form-note" id="analysis-mode">This verdict comes from the local heuristic, not from a chat model.</p>
+        {% elif res.analysis_mode == 'agent' %}
+          <p class="form-note" id="analysis-mode">Verdict drafted by the Groq agent. The component scores are separate signals and do not by themselves set that verdict.</p>
+        {% endif %}
         <p id="explanation">{{ res.explanation or 'No explanation available.' }}</p>
+        {% if res.evidence_note %}
+          <p class="form-note" id="evidence-note">{{ res.evidence_note }}</p>
+        {% endif %}
+
+        {% if res.metrics %}
+          <div class="domain-signals" id="component-metrics">
+            <span class="signal-chip">Language signal {{ (res.metrics.linguistic_bias * 100)|round|int }}</span>
+            <span class="signal-chip">Listed source {{ (res.metrics.domain_credibility * 100)|round|int }}</span>
+            <span class="signal-chip">Evidence contradiction {{ (res.metrics.evidence_contradiction * 100)|round|int }}</span>
+            {% if res.metrics.visual_mismatch is not none %}
+              <span class="signal-chip">Visual mismatch {{ (res.metrics.visual_mismatch * 100)|round|int }}</span>
+            {% endif %}
+          </div>
+        {% endif %}
+        {% if res.weights %}
+          <p class="form-note" id="score-weights">Local weights — language {{ '%.2f'|format(res.weights.linguistic_bias) }}, source {{ '%.2f'|format(res.weights.domain_risk) }}, evidence {{ '%.2f'|format(res.weights.evidence_contradiction) }}.</p>
+        {% endif %}
 
         {# Domain reputation signals #}
         {% if res.domain_analysis %}
           {% set domain_feats = res.domain_analysis.features or {} %}
           <div class="domain-signals">
-            <span class="signal-chip">ML credibility {{ (res.domain_analysis.score * 100)|round|int }}%</span>
-            {% if domain_feats %}
+            {% if res.domain_analysis.status == 'complete' %}
+              <span class="signal-chip">Starter domain model {{ (res.domain_analysis.score * 100)|round|int }}%</span>
+            {% elif res.domain_analysis.status == 'lookup_table' %}
+              <span class="signal-chip">Known-source list {{ (res.domain_analysis.score * 100)|round|int }}%</span>
+            {% elif res.domain_analysis.score is not none %}
+              <span class="signal-chip">Source score {{ (res.domain_analysis.score * 100)|round|int }}%</span>
+            {% endif %}
+            {% if 'tls_valid' in domain_feats %}
               <span class="signal-chip">TLS {% if domain_feats.tls_valid %}valid{% else %}not verified{% endif %}</span>
               <span class="signal-chip">RDAP {% if domain_feats.whois_rdap_available %}found{% else %}unavailable{% endif %}</span>
               <span class="signal-chip">Age {% if domain_feats.age_days is none %}unknown{% else %}{{ domain_feats.age_days|int }} days{% endif %}</span>
@@ -100,11 +128,13 @@
           <p>No explicit fact-check matches were found.</p>
         {% endif %}
 
+        {% if res.id %}
         <div class="feedback">
           <span>Was this useful?</span>
           <button class="vote" data-post="{{ res.id }}" data-vote="1">👍 <b>{{ res.thumbs_up or 0 }}</b></button>
           <button class="vote" data-post="{{ res.id }}" data-vote="-1">👎 <b>{{ res.thumbs_down or 0 }}</b></button>
         </div>
+        {% endif %}
       </div>
     </article>
   {% endif %}

@@ -4,7 +4,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 from backend.database import get_db_connection
 from backend.services.claim_extractor import get_gemini_client
-from backend.config import GEMINI_EMBEDDING_MODEL
+from backend.config import GEMINI_EMBEDDING_MODEL, GEMINI_MODEL
 
 logger = logging.getLogger("emews.clustering")
 
@@ -51,7 +51,7 @@ def summarize_cluster_title(claims: list) -> str:
     )
     try:
         response = client.models.generate_content(
-            model='gemini-2.5-flash',
+            model=GEMINI_MODEL,
             contents=prompt
         )
         return response.text.strip().strip('"').strip("'")

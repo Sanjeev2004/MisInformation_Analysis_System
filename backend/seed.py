@@ -1,8 +1,12 @@
-import sqlite3
 import datetime
 from backend.database import init_db, get_db_connection
 
 def seed_data():
+    """Insert hand-written example claims so the dashboard is not empty.
+
+    These rows are illustrations for the interface. They are not a measured
+    sample of real incidents. Seeding runs only when SEED_DEMO_DATA is true.
+    """
     init_db()
     conn = get_db_connection()
     cursor = conn.cursor()

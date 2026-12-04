@@ -10,7 +10,7 @@ def wait_for_port(url, timeout=15):
     start_time = time.time()
     while True:
         try:
-            resp = requests.get(url, timeout=1)
+            requests.get(url, timeout=1)
             # Either 200 or other codes are fine, as long as it responds
             return True
         except requests.exceptions.RequestException:
