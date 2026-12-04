@@ -1,7 +1,7 @@
 import json
 import re
-from google import genai
-from backend.config import GEMINI_API_KEY
+
+from backend.config import GEMINI_MODEL
 from backend.services.claim_extractor import get_gemini_client
 from backend.services.veracity import SENSATIONAL_WORDS
 
@@ -96,7 +96,7 @@ def generate_explanation_and_highlights(text: str, verdict: str, metrics: dict, 
     
     try:
         response = client.models.generate_content(
-            model='gemini-2.5-flash',
+            model=GEMINI_MODEL,
             contents=prompt
         )
         

@@ -42,14 +42,7 @@ MOCK_FACT_CHECKS = [
                         "url": "https://www.fda.gov/consumers/consumer-updates/danger-dont-drink-miracle-mineral-solution-or-other-sodium-chlorite-products",
                         "title": "Danger: Don't Drink Miracle Mineral Solution",
                         "reviewDate": "2020-08-12T00:00:00Z",
-                        "textualRating": "Extremely Dangerous / False"
-                    },
-                    {
-                        "publisher": {"name": "Snopes", "site": "snopes.com"},
-                        "url": "https://www.snopes.com/fact-check/fda-warn-drink-bleach-coronavirus/",
-                        "title": "Did the FDA Warn Against Drinking Bleach to Cure Coronavirus?",
-                        "reviewDate": "2020-04-15T00:00:00Z",
-                        "textualRating": "True (FDA issued warning against it)"
+                        "textualRating": "False"
                     }
                 ]
             }
@@ -121,7 +114,8 @@ def search_mock_registry(query: str) -> list:
                         "url": review["url"],
                         "source": review["publisher"]["name"],
                         "rating": review["textualRating"],
-                        "similarity_score": score
+                        "similarity_score": score,
+                        "retrieval": "bundled_keyword_index",
                     })
                     
     # Return matches sorted by similarity score desc
@@ -158,7 +152,8 @@ async def retrieve_fact_checks(claim_text: str) -> list:
                                 "url": review.get("url", ""),
                                 "source": publisher.get("name", "Unknown Source"),
                                 "rating": review.get("textualRating", "Unknown"),
-                                "similarity_score": 0.85 # API match gets high confidence
+                                "similarity_score": 0.85,
+                                "retrieval": "google_fact_check_api",
                             })
                     if results:
                         return results

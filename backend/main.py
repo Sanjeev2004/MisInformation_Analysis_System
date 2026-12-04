@@ -5,11 +5,13 @@ import csv
 import io
 import json
 import logging
-from fastapi import FastAPI, HTTPException, BackgroundTasks, Request, Query
+from contextlib import asynccontextmanager
+from typing import List, Optional
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, HttpUrl, Field
-from typing import Optional, List
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 
 from backend.database import get_db_connection, init_db
 from backend.seed import seed_data
@@ -25,16 +27,36 @@ from backend.services.ingestion import clean_text, scrape_url, extract_domain
 from backend.services.claim_extractor import extract_claim_and_entities
 from backend.services.veracity import (
     analyze_linguistic_bias,
+    calculate_evidence_stance,
     get_domain_credibility,
 )
-from backend.services.asm import calculate_viral_propagation_risk
+from backend.services.analysis import analyze_and_persist
 from backend.services.clustering import run_clustering, assign_cluster
 from backend.services.multimodal import analyze_image_context
 
 logger = logging.getLogger("emews")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 
-app = FastAPI(title="Explainable Misinformation Early-Warning System (EMEWS) API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    try:
+        init_db()
+        if SEED_DEMO_DATA:
+            seed_data()
+    except Exception as exc:
+        logger.warning("Database initialization or seeding failed: %s", exc)
+    try:
+        run_clustering()
+    except Exception as exc:
+        logger.warning("Initial clustering failed: %s", exc)
+    yield
+
+
+app = FastAPI(
+    title="Explainable Misinformation Early-Warning System (EMEWS) API",
+    lifespan=lifespan,
+)
 
 
 @app.get("/health/live")
@@ -63,25 +85,20 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization", "X-Request-ID"],
 )
 
-# Initialize database and seed on startup
-@app.on_event("startup")
-def startup_event():
-    try:
-        init_db()
-        if SEED_DEMO_DATA:
-            seed_data()
-    except Exception as e:
-        logger.warning(f"Database initialization or seeding failed: {e}")
-    try:
-        run_clustering()
-    except Exception as e:
-        logger.warning(f"Initial clustering failed: {e}")
-
 class AnalysisRequest(BaseModel):
     text: str = Field(default="", max_length=MAX_TEXT_LENGTH, description="Text content to analyze")
     url: Optional[HttpUrl] = Field(None, description="Optional source URL for scraping")
     image_base64: Optional[str] = Field(None, max_length=7_500_000, description="Optional base64 image")
     image_mime_type: Optional[str] = Field(None, max_length=64, description="JPEG, PNG, or WebP MIME type")
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def blank_url_is_none(cls, value):
+        if value is None:
+            return None
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 class AnalysisResponse(BaseModel):
     id: Optional[int]
@@ -100,6 +117,10 @@ class AnalysisResponse(BaseModel):
     highlights: List[dict]
     image_analysis: Optional[dict] = None
     domain_analysis: Optional[dict] = None
+    analysis_mode: str = "local_heuristic"
+    metrics: Optional[dict] = None
+    weights: Optional[dict] = None
+    evidence_note: Optional[str] = None
 
 
 class FeedbackRequest(BaseModel):
@@ -108,7 +129,6 @@ class FeedbackRequest(BaseModel):
 
 @app.post("/analyze", response_model=AnalysisResponse)
 async def analyze_content(request: AnalysisRequest, background_tasks: BackgroundTasks):
-    conn = None
     text_content = request.text.strip()
     source_url = str(request.url) if request.url else None
     image_bytes = None
@@ -148,121 +168,27 @@ async def analyze_content(request: AnalysisRequest, background_tasks: Background
             final_text = image_analysis.get("image_description") or "Submitted image"
 
     final_text = clean_text(final_text)
-    
-    # 2. Claim & Entity Extraction
+
     extraction = extract_claim_and_entities(final_text)
     claim_text = extraction.get("claim_text") or final_text
-    
-    # 3. LangGraph Agent Analysis
-    from backend.services.agent import run_agentic_analysis
-    
     domain_name = scraped_data["domain"] if scraped_data else (extract_domain(source_url) if source_url else None)
-    
+
     try:
-        verdict_data, evidence_list, domain_score, post_id = await run_agentic_analysis(
-            claim_text=claim_text, 
-            source_url=source_url, 
-            final_text=final_text, 
-            domain_name=domain_name, 
-            image_analysis=image_analysis
+        result = await analyze_and_persist(
+            claim_text=claim_text,
+            final_text=final_text,
+            source_url=source_url,
+            domain_name=domain_name,
+            image_analysis=image_analysis,
         )
-    except Exception as e:
-        print(f"Agentic Analysis Failed: {e}")
-        # Fallback response so frontend continues to work
-        verdict_data = {
-            "verdict": "Likely False",
-            "confidence": 75,
-            "overall_risk": 85,
-            "explanation": "The AI agent encountered a processing error. Based on fallback heuristics, this claim requires scrutiny.",
-            "highlights": []
-        }
-        evidence_list = []
-    
-    # 5. Map Agent Output
-    veracity = {
-        "verdict": verdict_data.get("verdict", "Uncertain"),
-        "confidence": float(verdict_data.get("confidence", 0.0)),
-        "overall_risk": float(verdict_data.get("overall_risk", 50.0)),
-        "metrics": {
-            "linguistic_bias": 0.5,
-            "domain_credibility": domain_score if 'domain_score' in locals() else 0.5,
-            "evidence_contradiction": 0.5,
-        }
-    }
-    
-    explanation_data = {
-        "explanation": verdict_data.get("explanation", "No explanation provided."),
-        "highlights": verdict_data.get("highlights", [])
-    }
-    
-    # 6. Database Insertion moved to LangGraph Agent
-    
-    # Trigger clustering asynchronously if we have a post_id
-    if 'post_id' in locals() and post_id:
-        background_tasks.add_task(assign_cluster, post_id, claim_text)      
-        # 7. Run clustering in background
+    except Exception:
+        logger.exception("Analysis failed")
+        raise HTTPException(status_code=500, detail="Analysis failed")
+
+    if result.get("id"):
+        background_tasks.add_task(assign_cluster, result["id"], claim_text)
         background_tasks.add_task(run_clustering)
-        
-        # Fetch the complete inserted post
-        try:
-            conn = get_db_connection()
-            cursor = conn.cursor()
-            cursor.execute("SELECT * FROM posts WHERE id = ?", (post_id,))
-            post_row = cursor.fetchone()
-            
-            # Calculate Viral Propagation Risk using ASM
-            viral_risk = calculate_viral_propagation_risk(veracity)
-            
-            # Build response
-            response = {
-                "id": post_row["id"],
-                "text": post_row["text"],
-                "claim_text": post_row["claim_text"],
-                "url": post_row["url"],
-                "domain": post_row["domain"],
-                "verdict": post_row["verdict"],
-                "confidence": post_row["confidence"],
-                "overall_risk": post_row["overall_risk"],
-                "viral_propagation_risk": viral_risk,
-                "explanation": post_row["explanation"],
-                "timestamp": post_row["timestamp"],
-                "cluster_id": post_row["cluster_id"],
-                "evidence": evidence_list,
-                "highlights": explanation_data["highlights"],
-                "image_analysis": image_analysis,
-                "domain_analysis": {"score": domain_score} if 'domain_score' in locals() else None,
-            }
-            return response
-        except Exception as e:
-            if conn:
-                conn.rollback()
-            logger.error("Database error during post fetch: %s", e, exc_info=True)
-            raise HTTPException(status_code=500, detail="Database operation failed")
-        finally:
-            if conn:
-                conn.close()
-    else:
-        # Build a fallback response if post_id is not available
-        viral_risk = calculate_viral_propagation_risk(veracity)
-        response = {
-            "id": None,
-            "text": final_text,
-            "claim_text": claim_text,
-            "url": source_url,
-            "domain": domain_name,
-            "verdict": veracity["verdict"],
-            "confidence": veracity["confidence"],
-            "overall_risk": veracity["overall_risk"],
-            "viral_propagation_risk": viral_risk,
-            "explanation": explanation_data["explanation"],
-            "timestamp": None,
-            "cluster_id": None,
-            "evidence": evidence_list,
-            "highlights": explanation_data["highlights"],
-            "image_analysis": image_analysis,
-            "domain_analysis": {"score": domain_score} if 'domain_score' in locals() else None,
-        }
-        return response
+    return result
 
 @app.get("/feed")
 def get_feed(

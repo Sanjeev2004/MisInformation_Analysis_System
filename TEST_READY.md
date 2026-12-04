@@ -1,24 +1,31 @@
-# E2E Test Suite Ready
+# Tests
 
-## Test Runner
-- Command: `python tests/run_tests.py`
-- Expected: all tests pass with exit code 0
+## Commands
 
-## Coverage Summary
+Unit tests do not need API keys or a running server. CI runs these:
+
+```bash
+pip install -r requirements-dev.txt
+ruff check .
+pytest -m "not e2e" -q
+```
+
+End-to-end tests start Flask on port 5000 and FastAPI on port 8080:
+
+```bash
+python tests/run_tests.py
+```
+
+The API process in `tests/e2e/run_backend.py` replaces the language-model agent with a keyword stub. Tier 4 checks that stub. It is not a measured accuracy result.
+
+## Coverage summary
+
 | Tier | Count | Description |
 |------|------:|-------------|
-| 1. Feature Coverage | 8 | Homepage rendering, submit text, submit URL & image, stats, feed filtering, dashboard, feedback, and exports. |
-| 2. Boundary & Corner | 4 | Empty fields rejection, extremely long text, invalid exports, and graceful connection failure handling. |
-| 3. Cross-Feature | 1 | Complete flow: analyze claim -> feed -> vote -> export verification. |
-| 4. Real-World Application | 1 | Real-world claims checking with differential risk validation. |
-| **Total** | **14** | |
+| 1. Feature coverage | 8 | Homepage, text submit, URL and image submit, stats, feed filtering, dashboard, feedback, and exports. |
+| 2. Boundary and corner | 4 | Empty fields, over-long text, invalid exports, and a down backend. |
+| 3. Cross-feature | 1 | Analyze, then find the post in the feed, vote, and export. |
+| 4. Stubbed claims | 1 | Three canned claims against the keyword stub, including a higher risk for the stub's misinformation cases than for the benign case. |
+| **E2E total** | **14** | |
 
-## Feature Checklist
-| Feature | Tier 1 | Tier 2 | Tier 3 | Tier 4 |
-|---------|:------:|:------:|:------:|:------:|
-| Analyze Claim Form | 2 | 2 | ✓ | ✓ |
-| Live Feed | 1 | - | ✓ | - |
-| Stats & Warning Radar | 2 | - | - | - |
-| Feedback Voting | 1 | - | ✓ | - |
-| CSV/JSON Exporting | 1 | 1 | ✓ | - |
-| Error Pages & Connection Resilience | - | 1 | - | - |
+Unit tests in `tests/unit/` cover the local heuristic, source and URL guards, feedback backfill, exports, and the evidence-type migration.

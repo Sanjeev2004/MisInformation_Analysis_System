@@ -1,5 +1,4 @@
-import math
-from typing import Dict, Any
+from typing import Any, Dict
 
 def calculate_viral_propagation_risk(veracity_data: Dict[str, Any]) -> float:
     """

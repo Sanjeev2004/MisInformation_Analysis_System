@@ -16,7 +16,7 @@ The system is decoupled into a backend API layer and a server-side rendered pres
   - `config.py`: Environment and weights configuration.
   - `database.py`: SQLite initialization.
   - `services/`: Analytical services.
-- `flask_frontend/`:
+- `frontend/`:
   - `app.py`: Flask entrypoint, routes, and API proxy client.
   - `templates/`: Jinja2 templates (`base.html`, `analyze.html`, `result.html`, `feed.html`, `dashboard.html`).
   - `static/`: Reused CSS styles and client-side scripts.

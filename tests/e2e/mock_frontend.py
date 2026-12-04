@@ -191,7 +191,7 @@ def dashboard():
             trending = trending_resp.json()
             return render_page(HTML_DASHBOARD, stats=stats, trending=trending)
         else:
-            return f"Backend error", 502
+            return "Backend error", 502
     except Exception as e:
         return f"Connection error: {str(e)}", 502
 

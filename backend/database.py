@@ -1,19 +1,63 @@
-import sqlite3
 import os
+import sqlite3
 
-DB_PATH = os.path.join(os.path.dirname(__file__), "emews.db")
+_DEFAULT_DB_PATH = os.path.join(os.path.dirname(__file__), "emews.db")
+DB_PATH = os.environ.get("EMEWS_DB_PATH") or _DEFAULT_DB_PATH
+
+EVIDENCE_TYPES = ("support", "refute", "fact-check", "web-search")
+
 
 def get_db_connection():
     conn = sqlite3.connect(DB_PATH, timeout=30.0)
     conn.row_factory = sqlite3.Row
     return conn
 
+
+def migrate_evidence_types(conn):
+    """Allow web-search rows in databases created with the narrower type check.
+
+    SQLite cannot alter a CHECK constraint in place, so the table is rebuilt
+    when the stored DDL does not already list web-search.
+    """
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'evidence'"
+    ).fetchone()
+    if row is None:
+        return
+    ddl = row[0] if not isinstance(row, sqlite3.Row) else row["sql"]
+    if not ddl or "web-search" in ddl:
+        return
+
+    type_list = ", ".join(f"'{item}'" for item in EVIDENCE_TYPES)
+    conn.execute(f"""
+    CREATE TABLE evidence_migrated (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        post_id INTEGER NOT NULL,
+        title TEXT,
+        snippet TEXT,
+        url TEXT,
+        source TEXT,
+        type TEXT CHECK(type IN ({type_list})),
+        similarity_score REAL,
+        FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE
+    )
+    """)
+    conn.execute("""
+        INSERT INTO evidence_migrated (
+            id, post_id, title, snippet, url, source, type, similarity_score
+        )
+        SELECT id, post_id, title, snippet, url, source, type, similarity_score
+        FROM evidence
+    """)
+    conn.execute("DROP TABLE evidence")
+    conn.execute("ALTER TABLE evidence_migrated RENAME TO evidence")
+
+
 def init_db():
     conn = get_db_connection()
     conn.execute("PRAGMA journal_mode=WAL")
     cursor = conn.cursor()
-    
-    # Create clusters table
+
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS clusters (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -23,8 +67,7 @@ def init_db():
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )
     """)
-    
-    # Create posts table
+
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS posts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -46,16 +89,15 @@ def init_db():
     )
     """)
 
-    # Lightweight migrations for databases created by earlier versions.
     cursor.execute("PRAGMA table_info(posts)")
     post_columns = {row[1] for row in cursor.fetchall()}
     for column in ("linguistic_bias", "domain_credibility", "evidence_contradiction", "image_analysis"):
         if column not in post_columns:
             column_type = "TEXT" if column == "image_analysis" else "REAL"
             cursor.execute(f"ALTER TABLE posts ADD COLUMN {column} {column_type}")
-    
-    # Create evidence table
-    cursor.execute("""
+
+    type_list = ", ".join(f"'{item}'" for item in EVIDENCE_TYPES)
+    cursor.execute(f"""
     CREATE TABLE IF NOT EXISTS evidence (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         post_id INTEGER NOT NULL,
@@ -63,13 +105,12 @@ def init_db():
         snippet TEXT,
         url TEXT,
         source TEXT,
-        type TEXT CHECK(type IN ('support', 'refute', 'fact-check')),
+        type TEXT CHECK(type IN ({type_list})),
         similarity_score REAL,
         FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE
     )
     """)
-    
-    # Create highlights table
+
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS highlights (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -80,8 +121,6 @@ def init_db():
     )
     """)
 
-    # Votes are append-only audit events. A browser-generated voter token makes
-    # submissions idempotent while preserving anonymous feedback.
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS feedback (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -97,9 +136,11 @@ def init_db():
 
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_posts_cluster_timestamp ON posts(cluster_id, timestamp)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_feedback_post ON feedback(post_id)")
-    
+
+    migrate_evidence_types(conn)
     conn.commit()
     conn.close()
+
 
 if __name__ == "__main__":
     init_db()

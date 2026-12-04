@@ -71,6 +71,12 @@ def _vector(domain: str, age_days: int | None, tls_valid: bool, rdap_available: 
 
 
 async def analyze_domain_reputation(url_or_domain: str | None) -> dict:
+    """Score a domain with the starter classifier in this module.
+
+    The classifier is fit on the 12 hand-written feature rows above. It is not
+    trained on a published reputation dataset. TLS and RDAP lookups can fail;
+    missing registration data pulls the score toward 0.5.
+    """
     if not url_or_domain:
         return {"score": 0.5, "status": "no_domain", "features": {}}
     domain = extract_domain(url_or_domain) if "://" in url_or_domain else url_or_domain.lower()

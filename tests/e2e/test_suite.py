@@ -1,11 +1,12 @@
 # tests/e2e/test_suite.py
 import csv
-import json
 import time
-import base64
+
 import pytest
 import requests
 from bs4 import BeautifulSoup
+
+pytestmark = pytest.mark.e2e
 
 FRONTEND_URL = "http://127.0.0.1:5000"
 BACKEND_URL = "http://127.0.0.1:8080"

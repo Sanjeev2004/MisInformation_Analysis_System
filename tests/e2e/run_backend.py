@@ -1,10 +1,19 @@
 # tests/e2e/run_backend.py
-import sys
-import os
 import json
+import os
+import sys
+import tempfile
 
 # Add project root to sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+
+# Exercise the agent code path with the stub below, and keep the suite off the dev database.
+os.environ["EMEWS_FORCE_AGENT"] = "1"
+os.environ["SEED_DEMO_DATA"] = "false"
+os.environ.setdefault(
+    "EMEWS_DB_PATH",
+    os.path.join(tempfile.mkdtemp(prefix="emews-e2e-"), "e2e.db"),
+)
 
 # Intercept and mock the Gemini client and LangGraph agent before starting FastAPI uvicorn
 import backend.services.claim_extractor as claim_extractor_module
